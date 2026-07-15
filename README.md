@@ -64,12 +64,12 @@ WHERE column1 = 'value' OR column2 = 'other_value';
 ## Sorting and limiting
 
 ```sql
-SELECT * FROM table_name ORDER BY column1 ASC;
-SELECT * FROM table_name ORDER BY column1 DESC;
-SELECT * FROM table_name ORDER BY column1 ASC, column2 DESC;
+SELECT * FROM table_name ORDER BY column1 ASC;               -- smallest/earliest first
+SELECT * FROM table_name ORDER BY column1 DESC;               -- largest/latest first
+SELECT * FROM table_name ORDER BY column1 ASC, column2 DESC;  -- sort by column1, ties broken by column2
 
 -- limit results (syntax varies, see engine differences table)
-SELECT * FROM table_name ORDER BY column1 DESC LIMIT 10;
+SELECT * FROM table_name ORDER BY column1 DESC LIMIT 10;      -- top 10 rows after sorting
 ```
 
 ## JOINs
@@ -215,44 +215,47 @@ INNER JOIN table3 t3 ON t2.id = t3.id;
 ## Grouping and aggregating
 
 ```sql
+-- how many rows fall into each group
 SELECT column1, COUNT(*) AS row_count
 FROM table_name
 GROUP BY column1;
 
+-- total and average per group
 SELECT column1, SUM(value) AS total, AVG(value) AS average
 FROM table_name
 GROUP BY column1;
 
 -- HAVING filters after grouping (WHERE filters before)
+-- WHERE can't reference COUNT(*) directly, HAVING can
 SELECT column1, COUNT(*) AS row_count
 FROM table_name
 GROUP BY column1
 HAVING COUNT(*) > 5;
 
--- common aggregate functions
+-- common aggregate functions, all in one query
 SELECT
-    COUNT(*)      AS total_rows,
-    SUM(column1)  AS sum_value,
-    AVG(column1)  AS avg_value,
-    MIN(column1)  AS min_value,
-    MAX(column1)  AS max_value
+    COUNT(*)      AS total_rows,   -- row count, including NULLs
+    SUM(column1)  AS sum_value,    -- adds up the column, ignores NULLs
+    AVG(column1)  AS avg_value,    -- average, ignores NULLs
+    MIN(column1)  AS min_value,    -- smallest value
+    MAX(column1)  AS max_value     -- largest value
 FROM table_name;
 ```
 
 ## Subqueries
 
 ```sql
--- subquery in WHERE
+-- subquery in WHERE: filters table1 using a list of ids pulled from table2
 SELECT *
 FROM table1
 WHERE id IN (SELECT id FROM table2 WHERE condition);
 
--- subquery as a table
+-- subquery as a table: runs the inner query first, then treats its output like a normal table
 SELECT sub.column1, COUNT(*)
 FROM (SELECT * FROM table_name WHERE condition) AS sub
 GROUP BY sub.column1;
 
--- correlated subquery
+-- correlated subquery: the inner query re-runs once per outer row, using t1's current value each time
 SELECT t1.*
 FROM table1 t1
 WHERE t1.value > (SELECT AVG(value) FROM table1 t2 WHERE t2.group_id = t1.group_id);
@@ -263,11 +266,13 @@ WHERE t1.value > (SELECT AVG(value) FROM table1 t2 WHERE t2.group_id = t1.group_
 Useful for breaking complex queries into readable steps.
 
 ```sql
+-- step 1: name a temporary result set (only exists for this query)
 WITH sales_by_customer AS (
     SELECT customer_id, SUM(total) AS total_spent
     FROM invoices
     GROUP BY customer_id
 )
+-- step 2: use it like a regular table in the main query
 SELECT c.customer_id, c.first_name, s.total_spent
 FROM customers c
 INNER JOIN sales_by_customer s ON c.customer_id = s.customer_id
@@ -277,21 +282,21 @@ WHERE s.total_spent > 100;
 ## Window functions
 
 ```sql
--- ranking within a group
+-- ranking within a group: restarts the count at 1 for each group_id
 SELECT
     column1,
     group_id,
     ROW_NUMBER() OVER (PARTITION BY group_id ORDER BY column1 DESC) AS rank
 FROM table_name;
 
--- running total
+-- running total: adds up value from the first row up to the current one, in date order
 SELECT
     date_column,
     value,
     SUM(value) OVER (ORDER BY date_column) AS running_total
 FROM table_name;
 
--- compare to previous row
+-- compare to previous row: pulls the value from one row back, NULL on the first row
 SELECT
     date_column,
     value,
@@ -299,25 +304,27 @@ SELECT
 FROM table_name;
 ```
 
+Unlike `GROUP BY`, window functions (the `OVER (...)` part) don't collapse rows into one per group — every original row stays, with the calculated value attached alongside it.
+
 ## INSERT / UPDATE / DELETE
 
 ```sql
--- insert one row
+-- insert one row: column list on the left must match the values on the right, in order
 INSERT INTO table_name (column1, column2)
 VALUES ('value1', 'value2');
 
--- insert multiple rows
+-- insert multiple rows in a single statement
 INSERT INTO table_name (column1, column2)
 VALUES
     ('value1', 'value2'),
     ('value3', 'value4');
 
--- update
+-- update: without a WHERE, this updates every row in the table
 UPDATE table_name
 SET column1 = 'new_value'
 WHERE id = 1;
 
--- delete
+-- delete: without a WHERE, this deletes every row in the table
 DELETE FROM table_name
 WHERE id = 1;
 ```
@@ -326,13 +333,13 @@ WHERE id = 1;
 
 ```sql
 CREATE TABLE customers (
-    id INT PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    email VARCHAR(100) UNIQUE,
-    signup_date DATE DEFAULT CURRENT_DATE
+    id INT PRIMARY KEY,                      -- uniquely identifies each row
+    name VARCHAR(100) NOT NULL,               -- required field, can't be left empty
+    email VARCHAR(100) UNIQUE,                -- no two rows can share the same email
+    signup_date DATE DEFAULT CURRENT_DATE     -- auto-fills with today's date if not provided
 );
 
--- foreign key
+-- foreign key: ties customer_id in this table to id in the customers table above
 CREATE TABLE orders (
     id INT PRIMARY KEY,
     customer_id INT,
